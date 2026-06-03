@@ -1,0 +1,278 @@
+# sctx
+
+> Shared context layer for AI agents working on the same codebase.
+
+---
+
+## Overview
+
+As AI agents become more capable, they increasingly collaborate on the same repository.
+
+The problem is that most agents operate in isolation. Important information such as assumptions, decisions, discoveries, and ongoing work often remains trapped inside an agent's context window.
+
+`sctx` provides a shared memory layer where agents can publish and consume structured context about a codebase.
+
+Instead of repeatedly rediscovering the same information, agents can build upon knowledge left behind by other agents.
+
+---
+
+## Features
+
+### Session Management
+
+Track active workstreams.
+
+```bash
+sctx session start alice "Build authentication"
+sctx session current
+sctx session pause
+sctx session resume
+sctx session end
+```
+
+---
+
+### Structured Context Events
+
+Store knowledge as structured events.
+
+Supported types:
+
+* Fact
+* Assumption
+* Decision
+
+Example:
+
+```bash
+sctx register src/auth.py \
+  -t fact \
+  -c "database.get_user returns User"
+```
+
+---
+
+### Context Retrieval
+
+Retrieve context associated with a file.
+
+```bash
+sctx get src/auth.py
+```
+
+Example output:
+
+```txt
+[alice] - FACT
+  Content: database.get_user returns User
+  Confidence: 4
+  Verified By: ['alice', 'bob']
+```
+
+---
+
+### Relationship Discovery
+
+Discover related files through shared context.
+
+```bash
+sctx related src/auth.py
+```
+
+---
+
+### Workspace Discovery
+
+List files and agents participating in the workspace.
+
+```bash
+sctx files
+
+sctx agents
+```
+
+---
+
+## Installation
+
+Clone the repository:
+
+```bash
+git clone <repo-url>
+cd sctx
+```
+
+Install in editable mode:
+
+```bash
+pip install -e .
+```
+
+Verify installation:
+
+```bash
+sctx --help
+```
+
+---
+
+## Example Workflow
+
+Start a session:
+
+```bash
+sctx session start alice "Build authentication"
+```
+
+Register a decision:
+
+```bash
+sctx register src/auth.py \
+  -t decision \
+  -c "Authentication will use JWT"
+```
+
+Register a fact:
+
+```bash
+sctx register src/database.py \
+  -t fact \
+  -c "database.get_user returns User"
+```
+
+Retrieve context:
+
+```bash
+sctx get src/auth.py
+```
+
+Pause work:
+
+```bash
+sctx session pause
+```
+
+Resume later:
+
+```bash
+sctx session resume
+```
+
+---
+
+## Architecture
+
+```txt
+CLI
+ │
+ ├── Session Layer
+ │
+ ├── Context Layer
+ │    ├── Facts
+ │    ├── Assumptions
+ │    └── Decisions
+ │
+ ├── Relationship Discovery
+ │
+ └── SQLite Persistence
+```
+
+#### Immutable Context Events
+
+Contexts are stored as immutable events rather than updated records.
+
+Instead of overwriting information, agents continuously publish new knowledge events to the workspace.
+
+This preserves historical reasoning, avoids accidental data loss, and allows multiple agents to contribute context without conflicting writes.
+
+The codebase remains the source of truth, while sctx acts as a timeline of knowledge surrounding that code.
+
+#### Why SQLite?
+
+SQLite was chosen for simplicity and portability.
+
+The project currently targets local-first agent collaboration, where a shared context store should require zero infrastructure and minimal setup.
+
+SQLite provides:
+
+* Fast local reads and writes
+* ACID guarantees
+* No external services
+* Easy distribution as a single file
+
+This keeps experimentation lightweight while the architecture and workflows continue to evolve.
+
+---
+
+## Repository Structure
+
+```txt
+shared_codebase/
+├── contexts/
+├── sessions/
+├── db/
+├── models.py
+└── main.py
+
+cli/
+└── sctx.py
+```
+
+---
+
+## Current Status
+
+Current focus:
+
+* Session lifecycle management
+* Context registration
+* Context retrieval
+* Relationship discovery
+* Multi-agent workflows
+
+---
+
+---
+
+## Philosophy
+
+The codebase remains the source of truth.
+
+`sctx` exists to preserve the reasoning around the code.
+
+---
+
+## License
+
+MIT License
+
+---
+
+## Version History
+
+### v0.1.0 — Foundation
+
+**Architectural decisions:**
+
+**Immutable context events**: Contexts are never updated or deleted.
+Each registration is a timestamped event. This preserves history
+over accuracy — the database is a record, not a truth oracle.
+
+**Per-agent session constraint**: One active session per agent, not
+one per workspace. This allows multiple agents to work in parallel
+without blocking each other, while preventing a single agent from
+creating temporal ambiguity in their own contribution log.
+
+**fact / assumption / decision taxonomy**: Emerged from the
+observation that not all knowledge has equal certainty. Facts are
+verifiable. Assumptions might be wrong. Decisions are intentional
+and may need revisiting. Treating them the same loses signal.
+
+**SQLite over a server database**: The database lives alongside the
+codebase. Agents do not need a running service. The tradeoff is
+concurrency — mitigated later with WAL mode.
+
+**How it started**: Originally a simple action and assumptions log per
+file. Evolved into a session-scoped, typed context event model after
+recognizing that knowledge without provenance — who knew this, when —
+is not useful to an incoming agent.
