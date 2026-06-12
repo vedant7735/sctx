@@ -15,10 +15,13 @@ from shared_codebase import (
 )
 
 
-@click.group()
-def sctx():
+@click.group(invoke_without_command=True)
+@click.pass_context
+def sctx(ctx):
     """Shared Context CLI"""
-    pass
+    if ctx.invoked_subcommand is None:
+        from tui.app import run
+        run()
 
 
 @sctx.group()

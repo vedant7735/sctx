@@ -2,6 +2,12 @@
 __pycache__/
 *.py[cod]
 *$py.class
+scratch/
+sandbox/*
+sctx_workflows/
+workflow_package/
+web/
+sessions/
 
 # C extensions
 *.so
@@ -71,3 +77,6 @@ Thumbs.db
 *.MD
 !README.md
 !README.MD
+
+# Redundant Files
+ascii-text-art-2.txt

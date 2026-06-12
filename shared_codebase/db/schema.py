@@ -28,11 +28,16 @@ def init_db():
             session_id TEXT PRIMARY KEY,
             agent_name TEXT,
             goal TEXT,
-            is_active INTEGER DEFAULT 0
+            is_active INTEGER DEFAULT 0,
+            agents TEXT
         )
     """)
     try:
         cursor.execute("ALTER TABLE sessions ADD COLUMN status TEXT DEFAULT 'active'")
+    except sqlite3.OperationalError:
+        pass
+    try:
+        cursor.execute("ALTER TABLE sessions ADD COLUMN agents TEXT")
     except sqlite3.OperationalError:
         pass
     conn.commit()

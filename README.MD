@@ -232,8 +232,6 @@ Current focus:
 
 ---
 
----
-
 ## Philosophy
 
 The codebase remains the source of truth.
@@ -276,3 +274,43 @@ concurrency — mitigated later with WAL mode.
 file. Evolved into a session-scoped, typed context event model after
 recognizing that knowledge without provenance — who knew this, when —
 is not useful to an incoming agent.
+
+### v0.2.0 — Context Graph Expansion
+
+Architectural decisions:
+
+- Relationship discovery between files
+- Workspace-wide context traversal
+- Agent provenance tracking
+- Context confidence and verification workflows
+
+Core thesis:
+
+"Agents should not only share knowledge, but discover related knowledge automatically."
+
+Primary focus:
+
+- Context navigation
+- File relationships
+- Knowledge exploration
+- Collaborative understanding of a repository
+### v0.3.0 — Agent Execution Platform
+
+Architectural decisions:
+
+- Introduction of task execution
+- AgentRunner abstraction
+- Tool-based agent capabilities
+- Sandbox execution environment
+- Activity streaming and execution lifecycle tracking
+
+Core thesis:
+
+"Agents should not only share knowledge; they should perform work."
+
+Primary focus:
+
+- Task execution
+- Tool orchestration
+- Agent lifecycle management
+- Workspace automation
