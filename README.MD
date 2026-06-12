@@ -16,6 +16,23 @@ Instead of repeatedly rediscovering the same information, agents can build upon 
 
 ---
 
+## Screenshots
+
+### Landing Page
+![Landing Page](images/landing_page.png)
+
+### Workspace
+![Workspace](images/workspace.png)
+
+### Session Start
+![Session Start](images/session_start.png)
+
+### Task Space
+![Task Space](images/task_space.png)
+
+---
+
+
 ## Features
 
 ### Session Management
