@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from server.database import init_db
 from server.routes import session, agents, tasks, activity, context
 
-app = FastAPI(title="SCTX Shared Context Backend", version="0.1.0")
+app = FastAPI(title="SCTX Shared Context Backend", version="0.3.0")
 
 # Setup CORS middleware to allow local UI development connections
 app.add_middleware(

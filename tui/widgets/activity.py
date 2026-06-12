@@ -20,7 +20,7 @@ class SplashBlock(Widget):
     def compose(self) -> ComposeResult:
         logo_text = self._load_logo()
         yield Static(logo_text, id="splash-logo")
-        yield Static("SCTX v0.1", id="splash-version")
+        yield Static("SCTX v0.3.0", id="splash-version")
         yield Static(self.session_info, id="splash-info")
 
     def _load_logo(self) -> str:
