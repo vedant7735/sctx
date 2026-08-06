@@ -15,6 +15,8 @@ from tui.widgets.activity import ActivityLog, SplashBlock
 from tui.widgets.command import CommandInput
 from tui.widgets.task_dialog import TaskDialog
 from tui.widgets.suggestion import CommandSuggestionPanel
+from tui.widgets.status_bar import StatusBar
+
 from tui.command_router import CommandRouter, ParsedCommand
 from tui.config import (
     get_saved_key,
@@ -30,6 +32,8 @@ from tui.screens.session_start import SessionStartScreen
 from tui.screens.session_load import SessionLoadScreen
 from tui.screens.configuration import ConfigurationScreen
 from tui.screens.agent_create import AgentCreateScreen
+from tui.screens.session_branch import SessionBranchConfirmation
+from tui.screens.memory_alignment import MemoryAlignmentScreen
 
 
 
@@ -59,9 +63,22 @@ class TerminalScreen(Screen):
         self.temp_model = "gemini"
         self.temp_key = None
         self.temp_agent_id = None
+        self.session_name = None
+
+    def update_status_bar(self, state: str = "active") -> None:
+        """Sync local state variables to the StatusBar widget."""
+        try:
+            bar = self.query_one(StatusBar)
+            bar.session_name = self.session_name
+            bar.agent_id = self.agent_id
+            bar.model = self.model
+            bar.state_indicator = state
+        except Exception:
+            pass
 
     def compose(self) -> ComposeResult:
         with Vertical(id="workspace-container"):
+            yield StatusBar(id="status-bar")
             yield ActivityLog(id="activity-log")
             yield CommandSuggestionPanel(id="suggestion-panel")
             yield CommandInput(id="command-input")
@@ -87,6 +104,8 @@ class TerminalScreen(Screen):
         self.session_id = None
         self.agent_id = None
         self.model = None
+        self.session_name = None
+        self.update_status_bar()
 
         info_text = self._get_splash_text()
         if splash:
@@ -216,7 +235,41 @@ class TerminalScreen(Screen):
         panel.update_matches(matches)
 
     def on_key(self, event: events.Key) -> None:
-        """Capture global keystrokes for suggestion list navigation."""
+        """Capture global keystrokes for suggestion list navigation or active overlay control."""
+        if hasattr(self, "active_overlay") and self.active_overlay:
+            if event.key == "up":
+                self.active_overlay.scroll_up()
+                event.prevent_default()
+                event.stop()
+                return
+            elif event.key == "down":
+                self.active_overlay.scroll_down()
+                event.prevent_default()
+                event.stop()
+                return
+            elif event.key in ("pageup", "left"):
+                self.active_overlay.scroll_page_up()
+                event.prevent_default()
+                event.stop()
+                return
+            elif event.key in ("pagedown", "right"):
+                self.active_overlay.scroll_page_down()
+                event.prevent_default()
+                event.stop()
+                return
+            elif event.key in ("s", "S"):
+                self.active_overlay.prompt_save_local()
+                event.prevent_default()
+                event.stop()
+                return
+            elif event.key == "escape":
+                self.active_overlay.remove()
+                self.active_overlay = None
+                self.query_one(ActivityLog).add_message("Overlay dismissed.")
+                event.prevent_default()
+                event.stop()
+                return
+
         panel = self.query_one("#suggestion-panel")
         if panel.display:
             if event.key == "up":
@@ -256,23 +309,23 @@ class TerminalScreen(Screen):
             self._cmd_agent(cmd)
         elif cmd.verb == "session":
             self._cmd_session(cmd)
-        elif cmd.verb == "context":
-            self._cmd_context(cmd)
+        elif cmd.verb == "episode":
+            self._cmd_episode(cmd)
+        elif cmd.verb == "artifact":
+            self._cmd_artifact(cmd)
+        elif cmd.verb == "align":
+            self._cmd_align(cmd)
         elif cmd.verb == "analytics":
             self._cmd_analytics(cmd)
-        elif cmd.verb == "model":
-            self._cmd_model(cmd)
-        elif cmd.verb in ("key", "api_key"):
-            self._cmd_key(cmd)
+        elif cmd.verb == "log":
+            self._cmd_log(cmd)
         elif cmd.verb == "back":
             self._cmd_back(cmd)
         elif cmd.verb == "help":
             self._cmd_help(cmd)
-        elif cmd.verb == "configure":
-            self._cmd_configure(cmd)
         elif cmd.verb == "unknown":
             self.query_one(ActivityLog).add_message(
-                f"Unknown command: '{cmd.raw}'. Type 'help' for command reference."
+                f"Unknown command: '{cmd.raw}'. Type '/help' for command reference."
             )
         elif cmd.verb == "":
             pass
@@ -284,8 +337,16 @@ class TerminalScreen(Screen):
             return
 
         desc = cmd.raw.strip()
-        # Submit to the active agent or default agent
-        agent_id = self.agent_id or f"{self.model}_001" if self.model else "gemini_001"
+        # Submit to the active agent, the first agent in the session roster, or default agent
+        if self.agent_id:
+            agent_id = self.agent_id
+        elif self.session_agents and "agent_id" in self.session_agents[0]:
+            agent_id = self.session_agents[0]["agent_id"]
+        elif self.model:
+            agent_id = f"{self.model}_001"
+        else:
+            agent_id = "gemini_001"
+            
         self.run_worker(self.submit_task(agent_id=agent_id, description=desc, context=""))
 
     # ─── Command Handlers ────────────────────────
@@ -317,6 +378,7 @@ class TerminalScreen(Screen):
 
     async def submit_task(self, agent_id: str, description: str, context: str = "") -> None:
         """Submit task assignment request to SCTX backend."""
+        self.update_status_bar("running")
         self.query_one(ActivityLog).add_message(f"Submitting task to agent '{agent_id}'...")
         try:
             async with httpx.AsyncClient() as client:
@@ -327,7 +389,7 @@ class TerminalScreen(Screen):
                         "description": description,
                         "context": context
                     },
-                    timeout=10.0
+                    timeout=120.0
                 )
                 if r.status_code == 200:
                     data = r.json()
@@ -344,6 +406,8 @@ class TerminalScreen(Screen):
                     )
         except Exception as e:
             self.query_one(ActivityLog).add_message(f"Failed to connect to server: {e}")
+        finally:
+            self.update_status_bar("active")
 
     def _on_task_submitted(self, result: dict | None) -> None:
         """Called when TaskDialog closes."""
@@ -437,6 +501,52 @@ class TerminalScreen(Screen):
                         self.query_one(ActivityLog).add_message(f"Error fetching session: HTTP {r.status_code}")
             except Exception as e:
                 self.query_one(ActivityLog).add_message(f"Failed to connect to server: {e}")
+        elif sub == "swarm":
+            if not self.session_id:
+                self.query_one(ActivityLog).add_message("Error: No active session. Please start a session first.")
+                return
+            
+            # Check if set is specified
+            if len(cmd.args) > 1 and cmd.args[1].lower() == "set":
+                if len(cmd.args) < 3:
+                    self.query_one(ActivityLog).add_message("Usage: /agent swarm set <count>")
+                    return
+                try:
+                    count = int(cmd.args[2])
+                    if count <= 0:
+                        raise ValueError()
+                except ValueError:
+                    self.query_one(ActivityLog).add_message("Error: Swarm max workers must be a positive integer.")
+                    return
+                
+                try:
+                    async with httpx.AsyncClient() as client:
+                        r = await client.post(
+                            f"http://127.0.0.1:8000/session/{self.session_id}/config",
+                            json={"swarm_max_workers": count},
+                            timeout=5.0
+                        )
+                        if r.status_code == 200:
+                            data = r.json()
+                            self.query_one(ActivityLog).add_message(f"[system] Swarm max workers set to {data['swarm_max_workers']}.")
+                        else:
+                            self.query_one(ActivityLog).add_message(f"Error setting configuration: HTTP {r.status_code} - {r.text}")
+                except Exception as e:
+                    self.query_one(ActivityLog).add_message(f"Failed to connect to server: {e}")
+            else:
+                try:
+                    async with httpx.AsyncClient() as client:
+                        r = await client.get(f"http://127.0.0.1:8000/session/{self.session_id}/config", timeout=5.0)
+                        if r.status_code == 200:
+                            data = r.json()
+                            log = self.query_one(ActivityLog)
+                            log.add_message("Active Swarm Configuration:")
+                            log.add_message(f"  Max Workers: {data['swarm_max_workers']}")
+                            log.add_message(f"  Strategy:    {data['swarm_strategy']}")
+                        else:
+                            self.query_one(ActivityLog).add_message(f"Error fetching configuration: HTTP {r.status_code}")
+                except Exception as e:
+                    self.query_one(ActivityLog).add_message(f"Failed to connect to server: {e}")
         else:
             self.query_one(ActivityLog).add_message(f"Unknown agent sub-command: '{sub}'.")
 
@@ -457,7 +567,7 @@ class TerminalScreen(Screen):
         """Handle session start, details, and closing."""
         if not cmd.args:
             self.query_one(ActivityLog).add_message(
-                "Usage: session start\n       session pause\n       session resume\n       session list\n       session current\n       session end"
+                "Usage: session start\n       session resume\n       session pause\n       session list\n       session current\n       session branch\n       session end"
             )
             return
 
@@ -482,6 +592,23 @@ class TerminalScreen(Screen):
         elif sub == "list":
             await self._handle_session_list()
 
+        elif sub == "branch":
+            parent_id = self.session_id or getattr(self, "_last_session_id", None)
+            if not parent_id:
+                self.query_one(ActivityLog).add_message("Error: No active or recent session to branch from.")
+                return
+            
+            # If name is provided as argument
+            if len(cmd.args) > 1:
+                name = " ".join(cmd.args[1:]).strip('"')
+                await self._handle_session_branch_api(name)
+            else:
+                parent_name = self.session_name or getattr(self, "_last_session_name", None) or parent_id
+                self.app.push_screen(
+                    SessionBranchConfirmation(parent_id=parent_id, parent_name=parent_name),
+                    callback=self._on_session_branched
+                )
+
         elif sub == "current":
             try:
                 async with httpx.AsyncClient() as client:
@@ -501,6 +628,7 @@ class TerminalScreen(Screen):
                             self.model = sess["model"]
                             self.session_agents = sess.get("agents", [])
                             self._fetch_agents_cache()
+                            self.update_status_bar()
 
                             self.query_one(ActivityLog).add_message("Current Active Session:")
                             self.query_one(ActivityLog).add_message(f"  Session ID: {sess['session_id']}")
@@ -525,13 +653,17 @@ class TerminalScreen(Screen):
         self.session_id = session_data["session_id"]
         self.agent_id = session_data["agent_id"]
         self.model = session_data["model"]
+        self.session_name = session_data.get("session_name")
         self.session_agents = session_data.get("agents", [])
+        self._last_session_id = self.session_id
+        self._last_session_name = self.session_name
         self._fetch_agents_cache()
+        self.update_status_bar()
         
         log = self.query_one(ActivityLog)
         log.clear()
         log.add_message(f"Session started: {self.session_id}")
-        log.add_message(f"  Name:  {session_data.get('session_name')}")
+        log.add_message(f"  Name:  {self.session_name}")
         log.add_message(f"  Agent: {self.agent_id}")
         log.add_message(f"  Model: {self.model}")
 
@@ -541,15 +673,69 @@ class TerminalScreen(Screen):
         self.session_id = session_data["session_id"]
         self.agent_id = session_data["agent_id"]
         self.model = session_data["model"]
+        self.session_name = session_data.get("session_name")
         self.session_agents = session_data.get("agents", [])
+        self._last_session_id = self.session_id
+        self._last_session_name = self.session_name
         self._fetch_agents_cache()
+        self.update_status_bar()
         
         log = self.query_one(ActivityLog)
         log.clear()
         log.add_message(f"Session resumed and reactivated: {self.session_id}")
-        log.add_message(f"  Name:  {session_data.get('session_name')}")
+        log.add_message(f"  Name:  {self.session_name}")
         log.add_message(f"  Agent: {self.agent_id}")
         log.add_message(f"  Model: {self.model}")
+
+    @work
+    async def _on_session_branched(self, name: str | None) -> None:
+        if not name:
+            return
+        await self._handle_session_branch_api(name)
+
+    async def _handle_session_branch_api(self, name: str) -> None:
+        """Call backend POST /session/branch endpoint."""
+        log = self.query_one(ActivityLog)
+        parent_id = self.session_id or getattr(self, "_last_session_id", None)
+        if not parent_id:
+            log.add_message("Error: No active or recent session to branch from.")
+            return
+            
+        log.add_message(f"Branching session '{parent_id}' -> '{name}'...")
+        try:
+            async with httpx.AsyncClient() as client:
+                r = await client.post(
+                    "http://127.0.0.1:8000/session/branch",
+                    json={
+                        "parent_id": parent_id,
+                        "session_name": name
+                    },
+                    timeout=15.0
+                )
+                if r.status_code == 200:
+                    data = r.json()
+                    child_id = data["session_id"]
+                    
+                    log.add_message(f"[system] Session successfully branched. New session paused: {child_id}")
+                    
+                    # Clear active session state since branching ends active sessions for that agent
+                    self.session_id = None
+                    self.agent_id = None
+                    self.model = None
+                    self.session_name = None
+                    self.session_agents = []
+                    self._fetch_agents_cache()
+                    self.update_status_bar()
+                    log.show_splash(self._get_splash_text())
+                else:
+                    detail = r.text
+                    try:
+                        detail = r.json().get("detail", r.text)
+                    except Exception:
+                        pass
+                    log.add_message(f"Error branching session: {detail}")
+        except Exception as e:
+            log.add_message(f"Error: Failed to connect to server: {e}")
 
     async def _handle_session_pause(self) -> None:
         """Handle session pause command by calling backend API."""
@@ -564,8 +750,10 @@ class TerminalScreen(Screen):
                     self.session_id = None
                     self.agent_id = None
                     self.model = None
+                    self.session_name = None
                     self.session_agents = []
                     self._fetch_agents_cache()
+                    self.update_status_bar()
                     
                     log = self.query_one(ActivityLog)
                     log.show_splash(self._get_splash_text())
@@ -583,12 +771,12 @@ class TerminalScreen(Screen):
             self.query_one(ActivityLog).add_message(f"Connection error: {e}")
 
     async def _handle_session_list(self) -> None:
-        """Fetch and display all SCTX sessions and their statuses."""
+        """Fetch and display SCTX sessions as a structured ASCII tree."""
         log = self.query_one(ActivityLog)
         log.add_message("Fetching all sessions...")
         try:
             async with httpx.AsyncClient() as client:
-                r = await client.get("http://127.0.0.1:8000/session/list", timeout=10.0)
+                r = await client.get("http://127.0.0.1:8000/session/list?tree=true", timeout=10.0)
                 if r.status_code == 200:
                     sessions = r.json()
                     if not sessions:
@@ -597,11 +785,41 @@ class TerminalScreen(Screen):
                     
                     log.add_message("")
                     log.add_message("Session Name                 Status")
-                    log.add_message("------------------------------------")
+                    log.add_message("────────────────────────────────────")
+                    
+                    # Format as tree
+                    sessions_by_id = {s["session_id"]: s for s in sessions}
+                    
+                    children_map = {}
                     for s in sessions:
-                        name = s.get("session_name") or f"Session {s.get('session_id')}"
-                        status = s.get("status", "unknown")
-                        log.add_message(f"{name:<28} {status}")
+                        pid = s.get("parent_id")
+                        children_map.setdefault(pid, []).append(s["session_id"])
+                        
+                    # Reverse children list to make them chronological
+                    for pid in children_map:
+                        children_map[pid].reverse()
+                        
+                    roots = [s for s in sessions if not s.get("parent_id") or s.get("parent_id") not in sessions_by_id]
+                    roots.reverse()
+                    
+                    def print_node(node_id: str, prefix: str = "", is_last: bool = True):
+                        node = sessions_by_id[node_id]
+                        name = node.get("session_name") or f"Session {node_id}"
+                        status = node.get("status", "unknown")
+                        
+                        # Format current node line
+                        connector = "└── " if is_last else "├── "
+                        node_prefix = prefix + connector if prefix else ""
+                        log.add_message(f"{node_prefix}{name:<28} {status}")
+                        
+                        # Print children
+                        children = children_map.get(node_id, [])
+                        for idx, child_id in enumerate(children):
+                            new_prefix = prefix + ("    " if is_last else "│   ")
+                            print_node(child_id, new_prefix, idx == len(children) - 1)
+                            
+                    for idx, root in enumerate(roots):
+                        print_node(root["session_id"], "", idx == len(roots) - 1)
                 else:
                     log.add_message(f"Error fetching sessions: HTTP {r.status_code}")
         except Exception as e:
@@ -620,8 +838,10 @@ class TerminalScreen(Screen):
                     self.session_id = None
                     self.agent_id = None
                     self.model = None
+                    self.session_name = None
                     self.session_agents = []
                     self._fetch_agents_cache()
+                    self.update_status_bar()
                     
                     log = self.query_one(ActivityLog)
                     log.show_splash(self._get_splash_text())
@@ -633,367 +853,303 @@ class TerminalScreen(Screen):
         except Exception as e:
             self.query_one(ActivityLog).add_message(f"Connection error: {e}")
 
+
+
+
     @work
-    async def _cmd_context(self, cmd: ParsedCommand) -> None:
-        """Handle context query command."""
-        if not self.session_id:
-            self.query_one(ActivityLog).add_message("Error: No active session. Please start a session first.")
-            return
-
-        if not cmd.args:
-            self.query_one(ActivityLog).add_message("Usage: context <file_path>")
-            return
-
-        file_path = cmd.args[0]
-        try:
-            async with httpx.AsyncClient() as client:
-                r = await client.get(f"http://127.0.0.1:8000/context/{file_path}", timeout=5.0)
-                if r.status_code == 200:
-                    contexts = r.json()
-                    if not contexts:
-                        self.query_one(ActivityLog).add_message(f"No existing context found for {file_path}")
-                    else:
-                        self.query_one(ActivityLog).add_message(f"Context for {file_path}:")
-                        for ctx in contexts:
-                            timestamp = ctx.get("timestamp", "")
-                            self.query_one(ActivityLog).add_message(
-                                f"  [{timestamp}] {ctx.get('agent_id')}: Registered {ctx.get('event_type')}: {ctx.get('content')}"
-                            )
-                else:
-                    self.query_one(ActivityLog).add_message(f"Error fetching context: HTTP {r.status_code}")
-        except Exception as e:
-            self.query_one(ActivityLog).add_message(f"Failed to connect to server: {e}")
-
-    def _cmd_analytics(self, cmd: ParsedCommand) -> None:
-        """Handle analytics display command."""
+    async def _cmd_analytics(self, cmd: ParsedCommand) -> None:
+        """Handle analytics display command by hitting backend API."""
         if not self.session_id:
             self.query_one(ActivityLog).add_message("Error: No active session.")
             return
 
-        analytics_dir = Path("sessions") / self.session_id / "analytics"
-        if not analytics_dir.exists():
-            self.query_one(ActivityLog).add_message("No task analytics available yet.")
-            return
-
-        filepath = None
+        log = self.query_one(ActivityLog)
+        url = f"http://127.0.0.1:8000/session/{self.session_id}/analytics"
         if getattr(self, "current_task_id", None):
-            cand = analytics_dir / f"task_{self.current_task_id}.txt"
-            if cand.exists():
-                filepath = cand
-
-        if not filepath:
-            # Fallback to the latest task file
-            files = list(analytics_dir.glob("task_*.txt"))
-            if not files:
-                self.query_one(ActivityLog).add_message("No task analytics available yet.")
-                return
-            # Sort by modification time
-            files.sort(key=lambda x: x.stat().st_mtime, reverse=True)
-            filepath = files[0]
+            url += f"?task_id={self.current_task_id}"
 
         try:
-            content = filepath.read_text(encoding="utf-8")
-        except Exception as e:
-            self.query_one(ActivityLog).add_message(f"Error reading analytics: {e}")
-            return
-
-        # Parse the file content
-        lines = content.splitlines()
-        task_desc = "Unknown Task"
-        agent_id = "unknown_agent"
-        requests = []
-        
-        current_req = {}
-        for line in lines:
-            line = line.strip()
-            if not line:
-                continue
-            if line.startswith("Task:"):
-                task_desc = line[5:].strip()
-            elif line.startswith("Agent:"):
-                agent_id = line[6:].strip()
-            elif line.startswith("[Request #"):
-                if current_req:
-                    requests.append(current_req)
-                # Extract request number
-                current_req = {"num": line[10:-1]}
-            elif line.startswith("Type:"):
-                current_req["type"] = line[5:].strip()
-            elif line.startswith("Target:"):
-                current_req["target"] = line[7:].strip()
-            elif line.startswith("Input Tokens:"):
-                val = line[13:].strip()
-                current_req["input"] = val
-            elif line.startswith("Output Tokens:"):
-                val = line[14:].strip()
-                current_req["output"] = val
-            elif line.startswith("Total Tokens:"):
-                val = line[13:].strip()
-                current_req["total"] = val
-
-        if current_req:
-            requests.append(current_req)
-
-        if not requests:
-            self.query_one(ActivityLog).add_message("No task analytics records found in file.")
-            return
-
-        # Calculate totals
-        total_requests = len(requests)
-        total_input = 0
-        total_output = 0
-        total_tokens = 0
-        
-        # Consumers dictionary: display name -> total tokens
-        consumers = {}
-        # Duplicate tracking: (type, target) -> count
-        operation_counts = {}
-
-        for req in requests:
-            inp = req.get("input", "0")
-            out = req.get("output", "0")
-            tot = req.get("total", "0")
-            
-            try:
-                inp_val = int(inp) if inp != "N/A" else 0
-                out_val = int(out) if out != "N/A" else 0
-                tot_val = int(tot) if tot != "N/A" else 0
-            except ValueError:
-                inp_val, out_val, tot_val = 0, 0, 0
-                
-            total_input += inp_val
-            total_output += out_val
-            total_tokens += tot_val
-
-            op_type = req.get("type", "Reasoning")
-            target = req.get("target", "Model Reasoning")
-
-            # Determine consumer display name
-            if op_type == "Context Retrieval":
-                display_name = f"{target} Retrieval"
-            elif op_type == "File Read":
-                display_name = f"{target} Read"
-            elif op_type == "File Write":
-                display_name = f"{target} Write"
-            elif op_type == "Memory Save":
-                display_name = f"{target} Save"
-            else:
-                display_name = target
-
-            consumers[display_name] = consumers.get(display_name, 0) + tot_val
-
-            # Track duplicate operations
-            key = (op_type, target)
-            operation_counts[key] = operation_counts.get(key, 0) + 1
-
-        # Format output
-        output_lines = []
-        output_lines.append(f"/analytics\n")
-        output_lines.append(f"Task: {task_desc}")
-        output_lines.append(f"Agent: {agent_id}")
-        output_lines.append(f"Requests: {total_requests}\n")
-
-        for req in requests:
-            r_num = req.get("num", "?")
-            op_type = req.get("type", "Reasoning")
-            target = req.get("target", "Model Reasoning")
-            inp = req.get("input", "0")
-            out = req.get("output", "0")
-            tot = req.get("total", "0")
-            
-            output_lines.append(f"#{r_num} {op_type}")
-            output_lines.append(f"Target: {target}")
-            output_lines.append(f"Input: {inp}")
-            output_lines.append(f"Output: {out}")
-            output_lines.append(f"Total: {tot}\n")
-
-        output_lines.append("--------------------------------")
-        output_lines.append(f"Total Requests: {total_requests}")
-        output_lines.append(f"Input Tokens: {total_input}")
-        output_lines.append(f"Output Tokens: {total_output}")
-        output_lines.append(f"Total Tokens: {total_tokens}")
-        output_lines.append("--------------------------------\n")
-
-        # Top Consumers
-        sorted_consumers = sorted(consumers.items(), key=lambda x: x[1], reverse=True)
-        output_lines.append("Top Consumers:")
-        for idx, (name, val) in enumerate(sorted_consumers):
-            output_lines.append(f"{idx+1}. {name}")
-
-        # Duplicate Operations
-        duplicates = []
-        for (op_type, target), count in operation_counts.items():
-            if count > 1:
-                if op_type == "Context Retrieval":
-                    duplicates.append(f"- {target} retrieved {count} times")
-                elif op_type == "File Read":
-                    duplicates.append(f"- {target} read {count} times")
-                elif op_type == "File Write":
-                    duplicates.append(f"- {target} written {count} times")
-                elif op_type == "Memory Save":
-                    duplicates.append(f"- {target} saved {count} times")
+            async with httpx.AsyncClient() as client:
+                r = await client.get(url, timeout=10.0)
+                if r.status_code == 200:
+                    data = r.json()
+                    content = data.get("content", "")
+                    # Prefix with [system] to render correctly
+                    log.add_message(f"[system] {content}")
                 else:
-                    duplicates.append(f"- {target} reasoning run {count} times")
+                    detail = r.text
+                    try:
+                        detail = r.json().get("detail", r.text)
+                    except Exception:
+                        pass
+                    log.add_message(f"Error fetching analytics: HTTP {r.status_code} - {detail}")
+        except Exception as e:
+            log.add_message(f"Failed to connect to server: {e}")
 
-        if duplicates:
-            output_lines.append("\nDuplicate Operations:")
-            output_lines.extend(duplicates)
 
-        self.query_one(ActivityLog).add_message("\n".join(output_lines))
+
+    def _cmd_help(self, cmd: ParsedCommand) -> None:
+        """Display command reference list dynamically grouped by category."""
+        log = self.query_one(ActivityLog)
+        log.add_message("Available Commands")
+        log.add_message("──────────────────")
+        
+        by_category = {}
+        for item in self.router.COMMANDS_METADATA:
+            category = item.get("category", "Other")
+            by_category.setdefault(category, []).append(item)
+            
+        categories_order = ["Session", "Task", "Agent", "Memory", "Utility"]
+        for cat in categories_order:
+            if cat in by_category:
+                log.add_message(f"\n[{cat}]")
+                for item in by_category[cat]:
+                    log.add_message(f"  {item['command']:<25} - {item['description']}")
+                    
+        log.add_message("\nGlobal Keyboard Shortcuts:")
+        log.add_message("  Ctrl+L                  - Clear ActivityLog")
+        log.add_message("  Esc                     - Dismiss overlay / pop screen")
+        log.add_message("  ?                       - Show keyboard help")
+
+    def _cmd_back(self, cmd: ParsedCommand) -> None:
+        """Handle back command on TerminalScreen, dismissing active overlay if present."""
+        if hasattr(self, "active_overlay") and self.active_overlay:
+            self.active_overlay.remove()
+            self.active_overlay = None
+            self.query_one(ActivityLog).add_message("Overlay dismissed.")
+        else:
+            self.query_one(ActivityLog).add_message("Already at root workspace.")
+
+    def _cmd_log(self, cmd: ParsedCommand) -> None:
+        """Handle log filtering, clearing, and restoring commands."""
+        log = self.query_one(ActivityLog)
+        if not cmd.args:
+            log.add_message("Usage: /log filter <category>\n       /log clear\n       /log all")
+            return
+
+        sub = cmd.args[0].lower()
+        if sub == "clear":
+            log.clear()
+            log.add_message("[system] ActivityLog cleared.")
+        elif sub == "all":
+            log.clear_filters()
+            log.add_message("[system] All log filters cleared.")
+        elif sub == "filter":
+            if len(cmd.args) < 2:
+                log.add_message("Usage: /log filter <system|agent|task|error|episode|artifact>")
+                return
+            category = cmd.args[1].lower()
+            valid_categories = {"system", "agent", "task", "error", "episode", "artifact"}
+            if category not in valid_categories:
+                log.add_message(f"Error: Invalid category '{category}'. Available: {', '.join(valid_categories)}")
+                return
+            log.filter_by_category(category)
+            log.add_message(f"[system] Log filtered by category: {category}")
+        else:
+            log.add_message(f"Unknown log sub-command: '{sub}'.")
 
     @work
-    async def _cmd_model(self, cmd: ParsedCommand) -> None:
-        """Handle model list and configuration."""
-        from tui.config import SUPPORTED_MODELS
+    async def _cmd_episode(self, cmd: ParsedCommand) -> None:
+        """Handle /episode commands."""
+        if not self.session_id:
+            self.query_one(ActivityLog).add_message("Error: No active session. Please start a session first.")
+            return
+
+        log = self.query_one(ActivityLog)
+        
         if not cmd.args:
-            if self.session_id:
-                self.query_one(ActivityLog).add_message(f"Current active session model: {self.model}")
-            else:
-                self.query_one(ActivityLog).add_message(f"Configured temporary model: {self.temp_model}")
+            log.add_message("Usage: /episode list\n       /episode view <episode_id>\n       /episode latest")
             return
 
         sub = cmd.args[0].lower()
         if sub == "list":
-            self.query_one(ActivityLog).add_message("Supported Models:")
-            for m in SUPPORTED_MODELS:
-                self.query_one(ActivityLog).add_message(f"  - {m}")
-        elif sub == "set":
-            if len(cmd.args) < 2:
-                self.query_one(ActivityLog).add_message("Usage: model set <model_name>")
-                return
-            model_name = cmd.args[1].lower()
-            if model_name not in SUPPORTED_MODELS:
-                available = ", ".join(SUPPORTED_MODELS)
-                self.query_one(ActivityLog).add_message(
-                    f"Error: Unsupported model '{model_name}'. Available models: {available}"
-                )
-                return
-            
-            self.temp_model = model_name
-            save_model(model_name)
-            self.query_one(ActivityLog).add_message(f"Model set to '{model_name}'. Checking backend environment for API key...")
-            
-            # Query backend to see if env API key is present
+            log.add_message("Fetching episodes...")
             try:
                 async with httpx.AsyncClient() as client:
-                    r = await client.get(f"http://127.0.0.1:8000/session/env/{model_name}", timeout=5.0)
+                    r = await client.get(f"http://127.0.0.1:8000/episodes?session_id={self.session_id}", timeout=10.0)
                     if r.status_code == 200:
-                        data = r.json()
-                        saved_key = data.get("saved_key")
-                        if saved_key:
-                            self.temp_key = saved_key
-                            self.query_one(ActivityLog).add_message(
-                                f"API key automatically detected and set for '{model_name}'."
-                            )
+                        episodes = r.json()
+                        if not episodes:
+                            log.add_message("No continuity episodes recorded in this session.")
                             return
-            except Exception:
-                pass
-            
-            self.query_one(ActivityLog).add_message(
-                f"No API key detected for '{model_name}'. Please configure it using: key set <api_key>"
-            )
+                        
+                        log.add_message("")
+                        log.add_message("ID         Timestamp            Type                   Preview")
+                        log.add_message("─────────────────────────────────────────────────────────────────────────────")
+                        for ep in episodes:
+                            ep_id = ep["id"]
+                            # Format created_at to be more readable
+                            try:
+                                dt = datetime.fromisoformat(ep["created_at"])
+                                ts = dt.strftime("%Y-%m-%d %H:%M:%S")
+                            except Exception:
+                                ts = ep["created_at"][:19]
+                            
+                            content = ep.get("content") or {}
+                            ep_type = content.get("type", "unknown")
+                            summary = content.get("summary", "")
+                            # Shorten preview to fit single line
+                            preview = summary[:35] + "..." if len(summary) > 35 else summary
+                            
+                            log.add_message(f"{ep_id:<10} {ts:<20} {ep_type:<22} {preview}")
+                    else:
+                        log.add_message(f"Error fetching episodes: HTTP {r.status_code}")
+            except Exception as e:
+                log.add_message(f"Connection error: {e}")
+
+        elif sub == "view":
+            if len(cmd.args) < 2:
+                log.add_message("Usage: /episode view <episode_id>")
+                return
+            episode_id = cmd.args[1]
+            log.add_message(f"Fetching episode {episode_id}...")
+            try:
+                async with httpx.AsyncClient() as client:
+                    r = await client.get(f"http://127.0.0.1:8000/episodes/{episode_id}", timeout=10.0)
+                    if r.status_code == 200:
+                        ep = r.json()
+                        content = ep.get("content") or {}
+                        log.add_message("")
+                        log.add_message(f"[episode] Episode: {ep['id']}")
+                        log.add_message(f"  Created At: {ep['created_at']}")
+                        log.add_message(f"  Agent:      {ep['agent_id']}")
+                        log.add_message(f"  Type:       {content.get('type', 'unknown')}")
+                        log.add_message(f"  Summary:    {content.get('summary', '')}")
+                        log.add_message("  Detail:")
+                        detail_lines = content.get("detail", "").split("\n")
+                        for line in detail_lines:
+                            log.add_message(f"    {line}")
+                    else:
+                        log.add_message(f"Error fetching episode {episode_id}: HTTP {r.status_code} - {r.text}")
+            except Exception as e:
+                log.add_message(f"Connection error: {e}")
+
+        elif sub == "latest":
+            log.add_message("Fetching latest episode...")
+            try:
+                async with httpx.AsyncClient() as client:
+                    r = await client.get(f"http://127.0.0.1:8000/episodes?session_id={self.session_id}", timeout=10.0)
+                    if r.status_code == 200:
+                        episodes = r.json()
+                        if not episodes:
+                            log.add_message("No episodes recorded in this session.")
+                            return
+                        # Last episode is the latest because they are sorted chronologically
+                        latest_ep = episodes[-1]
+                        content = latest_ep.get("content") or {}
+                        log.add_message("")
+                        log.add_message(f"[episode] Episode: {latest_ep['id']}")
+                        log.add_message(f"  Created At: {latest_ep['created_at']}")
+                        log.add_message(f"  Agent:      {latest_ep['agent_id']}")
+                        log.add_message(f"  Type:       {content.get('type', 'unknown')}")
+                        log.add_message(f"  Summary:    {content.get('summary', '')}")
+                        log.add_message("  Detail:")
+                        detail_lines = content.get("detail", "").split("\n")
+                        for line in detail_lines:
+                            log.add_message(f"    {line}")
+                    else:
+                        log.add_message(f"Error fetching episodes: HTTP {r.status_code}")
+            except Exception as e:
+                log.add_message(f"Connection error: {e}")
         else:
-            self.query_one(ActivityLog).add_message(f"Unknown model sub-command: '{sub}'. Usage: model list, model set <model_name>")
+            log.add_message(f"Unknown episode sub-command: '{sub}'.")
 
-    def _cmd_key(self, cmd: ParsedCommand) -> None:
-        """Handle API key configuration."""
-        if not cmd.args or cmd.args[0].lower() != "set":
-            self.query_one(ActivityLog).add_message("Usage: key set <api_key>")
+    @work
+    async def _cmd_artifact(self, cmd: ParsedCommand) -> None:
+        """Handle /artifact commands."""
+        if not self.session_id:
+            self.query_one(ActivityLog).add_message("Error: No active session. Please start a session first.")
             return
-        if len(cmd.args) < 2:
-            self.query_one(ActivityLog).add_message("Usage: key set <api_key>")
-            return
-        
-        self.temp_key = cmd.args[1]
-        save_key(self.temp_model, self.temp_key)
-        masked_key = self.temp_key[:4] + "..." + self.temp_key[-4:] if len(self.temp_key) > 8 else "********"
-        self.query_one(ActivityLog).add_message(f"API key set to {masked_key} for model '{self.temp_model}' and saved to configuration.")
 
-    def _cmd_help(self, cmd: ParsedCommand) -> None:
-        """Display command reference list."""
-        log = self.query_one(ActivityLog)
-        log.add_message("Available Commands")
-        log.add_message("")
-        log.add_message("  help")
-        log.add_message("  task")
-        log.add_message("  agent")
-        log.add_message("  model")
-        log.add_message("  configure")
-        log.add_message("  context")
-        log.add_message("  analytics")
-        log.add_message("  session")
-        log.add_message("  quit")
-
-    def _cmd_back(self, cmd: ParsedCommand) -> None:
-        """Handle back command on TerminalScreen."""
-        self.query_one(ActivityLog).add_message("Already at root workspace.")
-
-    def _cmd_configure(self, cmd: ParsedCommand) -> None:
-        """Handle dedicated configuration commands."""
         log = self.query_one(ActivityLog)
         
         if not cmd.args:
-            self.app.push_screen(ConfigurationScreen(), callback=self._on_configure_finished)
+            log.add_message("Usage: /artifact list\n       /artifact view <path>")
             return
 
         sub = cmd.args[0].lower()
-        if sub == "provider":
-            if len(cmd.args) < 3 or cmd.args[1].lower() != "add":
-                log.add_message("Usage: /configure provider add <name>")
-                return
-            name = cmd.args[2].lower()
-            providers = get_supported_models()
-            
-            if name in providers:
-                log.add_message(f"Provider '{name}' is already in the list of supported providers.")
-            else:
-                providers.append(name)
-                save_supported_models(providers)
-                log.add_message(f"Provider '{name}' added successfully.")
+        if sub == "list":
+            log.add_message("Fetching artifacts...")
+            try:
+                async with httpx.AsyncClient() as client:
+                    r = await client.get(f"http://127.0.0.1:8000/artifacts?session_id={self.session_id}", timeout=10.0)
+                    if r.status_code == 200:
+                        artifacts = r.json()
+                        if not artifacts:
+                            log.add_message("No artifacts generated in this session yet.")
+                            return
+                        
+                        log.add_message("")
+                        log.add_message("Category      Path                               Size (B)   Modified")
+                        log.add_message("────────────────────────────────────────────────────────────────────────────────")
+                        for art in artifacts:
+                            category = art["category"]
+                            path = art["path"]
+                            size = art["size"]
+                            modified = art["modified_at"][:16] # Show YYYY-MM-DD HH:MM
+                            log.add_message(f"{category:<13} {path:<34} {size:<10} {modified}")
+                    else:
+                        log.add_message(f"Error fetching artifacts: HTTP {r.status_code}")
+            except Exception as e:
+                log.add_message(f"Connection error: {e}")
 
-        elif sub == "key":
-            if len(cmd.args) < 4 or cmd.args[1].lower() != "set":
-                log.add_message("Usage: /configure key set <provider> <api_key>")
+        elif sub == "view":
+            if len(cmd.args) < 2:
+                log.add_message("Usage: /artifact view <path>")
                 return
-            provider = cmd.args[2].lower()
-            api_key = cmd.args[3]
-            
-            # Warn if provider is not in supported list
-            providers = get_supported_models()
-            if provider not in providers:
-                log.add_message(f"Warning: Provider '{provider}' is not in supported providers list: {', '.join(providers)}")
-                
-            save_key(provider, api_key)
-            if provider == self.temp_model:
-                self.temp_key = api_key
-            
-            masked_key = api_key[:4] + "..." + api_key[-4:] if len(api_key) > 8 else "********"
-            log.add_message(f"API key set to {masked_key} for provider '{provider}' and saved to configuration.")
-
-        elif sub == "model":
-            if len(cmd.args) < 3 or cmd.args[1].lower() != "set":
-                log.add_message("Usage: /configure model set <model_name>")
-                return
-            model_name = cmd.args[2].lower()
-            providers = get_supported_models()
-            if model_name not in providers:
-                log.add_message(f"Error: Provider '{model_name}' is not supported. Supported: {', '.join(providers)}")
-                return
-                
-            self.temp_model = model_name
-            save_model(model_name)
-            
-            # Load key if exists
-            saved_key = get_saved_key(model_name)
-            if saved_key:
-                self.temp_key = saved_key
-                log.add_message(f"Default model set to '{model_name}'. API key loaded.")
-            else:
-                self.temp_key = None
-                log.add_message(f"Default model set to '{model_name}'. No API key configured yet.")
-
+            path = cmd.args[1]
+            log.add_message(f"Fetching artifact '{path}'...")
+            try:
+                async with httpx.AsyncClient() as client:
+                    r = await client.get(
+                        f"http://127.0.0.1:8000/artifacts/{path}",
+                        params={"session_id": self.session_id},
+                        timeout=10.0
+                    )
+                    if r.status_code == 200:
+                        content = r.text
+                        
+                        # Render the custom scrollable overlay widget
+                        from tui.widgets.artifact_view import ArtifactViewOverlay
+                        
+                        # Dismiss existing overlay if open
+                        if hasattr(self, "active_overlay") and self.active_overlay:
+                            self.active_overlay.remove()
+                            
+                        # Create and mount new overlay (visually covering ActivityLog absolutely)
+                        overlay = ArtifactViewOverlay(filepath=path, content=content)
+                        container = self.query_one("#workspace-container")
+                        # Insert before suggestions panel
+                        container.mount(overlay, before="#suggestion-panel")
+                        self.active_overlay = overlay
+                        
+                        log.add_message(f"[artifact] Viewing artifact: {path}")
+                    else:
+                        detail = r.text
+                        try:
+                            detail = r.json().get("detail", r.text)
+                        except Exception:
+                            pass
+                        log.add_message(f"Error fetching artifact: HTTP {r.status_code} - {detail}")
+            except Exception as e:
+                log.add_message(f"Connection error: {e}")
         else:
-            log.add_message(f"Unknown sub-command: '{sub}'. Type '/configure' for usage reference.")
+            log.add_message(f"Unknown artifact sub-command: '{sub}'.")
+
+    def _cmd_align(self, cmd: ParsedCommand) -> None:
+        """Handle /align command."""
+        if not self.session_id:
+            self.query_one(ActivityLog).add_message("Error: No active session. Please start a session first.")
+            return
+        
+        self.app.push_screen(
+            MemoryAlignmentScreen(session_id=self.session_id, agent_id=self.agent_id),
+            callback=self._on_align_finished
+        )
+
+    def _on_align_finished(self, result: None) -> None:
+        self.query_one(ActivityLog).add_message("[system] Returned from Memory Alignment workspace.")
+
 
     @work
     async def _fetch_agents_cache(self) -> None:
@@ -1035,6 +1191,7 @@ class TerminalScreen(Screen):
                     self.model = data["model"]
                     self.session_agents = data.get("agents", [])
                     self._fetch_agents_cache()
+                    self.update_status_bar()
                     log.add_message(f"Active Agent: {self.agent_id}")
                 else:
                     detail = r.text

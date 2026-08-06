@@ -21,6 +21,7 @@ def init_db():
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS sessions (
             session_id       TEXT PRIMARY KEY,
+            parent_id        TEXT,
             agent_id         TEXT NOT NULL,
             model            TEXT NOT NULL,
             api_key          TEXT NOT NULL,
@@ -29,7 +30,9 @@ def init_db():
             ended_at         DATETIME,
             session_name     TEXT,
             credential_scope TEXT,
-            agents           TEXT
+            agents           TEXT,
+            config           TEXT,
+            FOREIGN KEY (parent_id) REFERENCES sessions(session_id)
         );
     """)
 
@@ -47,6 +50,10 @@ def init_db():
     """)
 
     # Dynamic migrations for existing databases
+    try:
+        cursor.execute("ALTER TABLE sessions ADD COLUMN parent_id TEXT")
+    except sqlite3.OperationalError:
+        pass
     try:
         cursor.execute("ALTER TABLE sessions ADD COLUMN session_name TEXT")
     except sqlite3.OperationalError:
@@ -81,6 +88,10 @@ def init_db():
         pass
     try:
         cursor.execute("ALTER TABLE sessions ADD COLUMN agents TEXT")
+    except sqlite3.OperationalError:
+        pass
+    try:
+        cursor.execute("ALTER TABLE sessions ADD COLUMN config TEXT")
     except sqlite3.OperationalError:
         pass
 
@@ -128,3 +139,62 @@ def init_db():
 
     conn.commit()
     conn.close()
+
+def register_episode(
+    session_id: str,
+    agent_id: str,
+    type: str,
+    summary: str,
+    detail: str,
+    task_id: str | None = None
+) -> str:
+    """
+    Persists a high-signal continuity episode into the SCTX events database.
+    Returns the generated event_id.
+    """
+    import uuid
+    import json
+    from datetime import datetime
+
+    valid_types = {
+        "architectural_pivot",
+        "continuity_discovery",
+        "interface_evolution",
+        "constraint_discovered",
+        "design_failure_lesson"
+    }
+    if type not in valid_types:
+        raise ValueError(
+            f"Invalid episode type '{type}'. Must be one of: {sorted(list(valid_types))}"
+        )
+
+    event_id = f"evt_{uuid.uuid4().hex[:6]}"
+    now = datetime.utcnow().isoformat()
+
+    content_data = {
+        "type": type,
+        "summary": summary,
+        "detail": detail,
+    }
+    if task_id:
+        content_data["task_id"] = task_id
+
+    content_json = json.dumps(content_data)
+    file_path = f"episode_{task_id}.json" if task_id else None
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("""
+            INSERT INTO events (id, session_id, agent_id, event_type, file_path, content, created_at)
+            VALUES (?, ?, ?, 'episode', ?, ?, ?)
+        """, (event_id, session_id, agent_id, file_path, content_json, now))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    return event_id
+

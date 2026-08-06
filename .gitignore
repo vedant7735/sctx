@@ -1,82 +1,116 @@
-# Byte-compiled / optimized / DLL files
+# ==============================================================================
+# SCTX Product Release .gitignore
+# ==============================================================================
+
+# Python Caches & Build Artifacts
 __pycache__/
 *.py[cod]
 *$py.class
-scratch/
-sandbox/*
-sctx_workflows/
-workflow_package/
-web/
-sessions/
-
-# C extensions
 *.so
-
-# Distribution / packaging
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
-
-# Project specific
-context.db
-shared_codebase/context.db
-
-# Unit test / coverage reports
+.pytest_cache/
+.coverage
+.coverage.*
 htmlcov/
 .tox/
 .nox/
-.coverage
-.coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-*.py,cover
-.hypothesis/
-.pytest_cache/
-cover/
+.cache/
+*.egg-info/
+.eggs/
+build/
+dist/
+wheels/
+sdist/
 
-# Environments
-.env
-.venv
-env/
+# Virtual Environments
+.venv/
 venv/
+env/
 ENV/
 env.bak/
 venv.bak/
 
-# IDEs and Editors
-.vscode/
-.idea/
+# External Dependencies & Non-Core Subsystems (Excluded from public repo release)
+web/
+sctx_workflows/
+workflow_package/
+
+# Experimental, Benchmark & Utility Directories
+pcr_agent/
+evals/
+tasks/
+tui_tester/
+migration_export/
+
+# Node / React Build Artifacts & Dependencies
+node_modules/
+.next/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Databases & Runtime State
+*.db
+*.sqlite
+*.sqlite3
+context.db
+shared_codebase/context.db
+sessions/
+
+# Runtime Sandbox & Evaluation Outputs
+sandbox_output/
+
+# Logs, Temp & Backup Files
+*.log
+*.tmp
+*.temp
+*.bak
 *.swp
 *.swo
+~*
+
+# IDEs & Editor Configuration
+.vscode/
+.idea/
+.vs/
 .project
 .pydevproject
 
-# OS generated files
+# OS Generated Files
 .DS_Store
+.DS_Store?
 Thumbs.db
+ehthumbs.db
+Desktop.ini
 
-# Markdown files
-*.md
-*.MD
-!README.md
-!README.MD
+# Secrets & Environment Configurations
+.env
+.env.*
+!.env.example
+*.pem
+*.key
 
-# Redundant Files
+# Internal Design Documents, Audits & Developer Scratch Notes
+Design.md
+FINAL_ALIGNMENT_NOTES.md
+Project_Doc.md
+Projectmem.pdf
+SCTX_TUI_v0.4.0_Aligned.md.md
+SCTX_TUI_v0.4.0_Design_Specification.md
+TUI_ALIGNMENT_REPORT.md
+TUI_IMPLEMENTATION_PLAN.md
+alignment(old please ignore this).md
+architecture_notes.md
 ascii-text-art-2.txt
+backend_tui_parity_audit.md
+folder_structure.txt
+legacy_debt_audit.md
+repomix-output.md
+repomix-output_old.md
+ro_old.md
+run_analysis.md
+run_analysis_2.md
+series8_benchmark_blueprint.md
+start_fast_api_server.md
+system_audit.md
+tier_architecture_update.md
+workflow_alignment_and_command_architecture.md

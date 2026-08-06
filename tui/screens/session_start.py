@@ -7,7 +7,7 @@ from textual.widgets import Static, Input, Select, RadioSet, RadioButton, Button
 from textual.containers import VerticalScroll, Vertical, Horizontal
 from textual import on
 
-from tui.config import get_supported_models, get_saved_key
+from tui.config import get_supported_models, get_saved_key, DEFAULT_PROVIDER_MODELS
 
 
 class StartAgentRow(Horizontal):
@@ -58,13 +58,7 @@ class SessionStartScreen(Screen):
         }]
 
     def get_default_model_name(self, provider: str) -> str:
-        model_map = {
-            "gemini": "gemini-2.5-pro",
-            "claude": "claude-3-5-sonnet-latest",
-            "openai": "gpt-4o",
-            "kimi": "moonshot-v1-8k"
-        }
-        return model_map.get(provider.lower(), "gemini-2.5-pro")
+        return DEFAULT_PROVIDER_MODELS.get(provider.lower(), "gemini-3.1-flash-lite")
 
     def compose(self) -> ComposeResult:
         with VerticalScroll(id="session-start-container"):
@@ -256,7 +250,6 @@ class SessionStartScreen(Screen):
                         "api_key": api_key,
                         "session_name": session_name,
                         "credential_scope": scope,
-                        "save_to_env": False,
                         "agents": self.agents
                     },
                     timeout=10.0

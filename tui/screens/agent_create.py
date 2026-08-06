@@ -5,6 +5,9 @@ from textual.widgets import Static, Input, Select, Button
 from textual.containers import Vertical, Horizontal
 from textual import on
 
+from tui.config import PROVIDER_MODELS
+
+
 
 class AgentCreateScreen(Screen):
     """
@@ -43,16 +46,10 @@ class AgentCreateScreen(Screen):
 
             # Model
             yield Static("Model Name", classes="form-label")
-            gemini_models = [
-                ("gemini-2.5-pro", "gemini-2.5-pro"),
-                ("gemini-2.5-flash", "gemini-2.5-flash"),
-                ("gemini-2.5-flash-lite", "gemini-2.5-flash-lite"),
-                ("gemini-1.5-pro", "gemini-1.5-pro"),
-                ("gemini-1.5-flash", "gemini-1.5-flash")
-            ]
+            gemini_models = PROVIDER_MODELS.get("gemini", [])
             yield Select(
                 options=gemini_models,
-                value="gemini-2.5-pro",
+                value="gemini-3.1-flash-lite",
                 id="model-select",
                 allow_blank=False
             )
@@ -71,40 +68,15 @@ class AgentCreateScreen(Screen):
 
     def update_model_select(self, provider: str) -> None:
         """Statically populate the model Select widget based on provider."""
-        model_map = {
-            "gemini": [
-                ("gemini-2.5-pro", "gemini-2.5-pro"),
-                ("gemini-2.5-flash", "gemini-2.5-flash"),
-                ("gemini-2.5-flash-lite", "gemini-2.5-flash-lite"),
-                ("gemini-1.5-pro", "gemini-1.5-pro"),
-                ("gemini-1.5-flash", "gemini-1.5-flash")
-            ],
-            "claude": [
-                ("claude-3-5-sonnet-latest", "claude-3-5-sonnet-latest"),
-                ("claude-3-5-haiku-latest", "claude-3-5-haiku-latest"),
-                ("claude-3-opus-latest", "claude-3-opus-latest")
-            ],
-            "openai": [
-                ("gpt-4o", "gpt-4o"),
-                ("gpt-4o-mini", "gpt-4o-mini"),
-                ("o1-mini", "o1-mini"),
-                ("o1-preview", "o1-preview")
-            ],
-            "kimi": [
-                ("moonshot-v1-8k", "moonshot-v1-8k"),
-                ("moonshot-v1-32k", "moonshot-v1-32k"),
-                ("moonshot-v1-128k", "moonshot-v1-128k")
-            ]
-        }
+        models = PROVIDER_MODELS.get(provider.lower(), [])
         
-        models = model_map.get(provider.lower(), [])
-        model_select = self.query_one("#model-select", Select)
+        select = self.query_one("#model-select", Select)
+        select.set_options(models)
         if models:
-            model_select.set_options(models)
-            model_select.value = models[0][1]
+            select.value = models[0][1]
         else:
-            model_select.set_options([])
-            model_select.value = None
+            select.set_options([])
+            select.value = None
 
     @on(Select.Changed, "#provider-select")
     def on_provider_changed(self, event: Select.Changed) -> None:

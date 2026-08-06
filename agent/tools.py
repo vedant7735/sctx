@@ -28,7 +28,15 @@ class AgentTools:
         self.agent_id = agent_id
         self.task_id = task_id
         self.runner = runner
-        self.workspace_root = Path.cwd() / "sandbox"
+        # Determine active sandbox directory based on agent_id to avoid race conditions
+        if "group_1" in self.agent_id:
+            sandbox_name = "sandbox1"
+        elif "group_2" in self.agent_id:
+            sandbox_name = "sandbox2"
+        else:
+            sandbox_name = "sandbox"
+            
+        self.workspace_root = Path.cwd() / "sandbox_output" / sandbox_name
         self.workspace_root.mkdir(parents=True, exist_ok=True)
 
     # ─── File Operations ─────────────────────────

@@ -21,6 +21,7 @@ class SessionStartRequest(BaseModel):
 
 class SessionResponse(BaseModel):
     session_id: str
+    parent_id: Optional[str] = None
     agent_id: str
     model: str
     status: str
@@ -37,6 +38,10 @@ class SessionPauseRequest(BaseModel):
 class SessionResumeRequest(BaseModel):
     session_id: str
     api_key: Optional[str] = None
+
+class SessionBranchRequest(BaseModel):
+    parent_id: str
+    session_name: Optional[str] = None
 
 class SessionAgentUpdateRequest(BaseModel):
     agent_id: str
@@ -112,6 +117,15 @@ class ContextItemResponse(BaseModel):
     timestamp: datetime
 
 
+class EpisodeCreateRequest(BaseModel):
+    session_id: str
+    agent_id: str
+    type: str
+    summary: str
+    detail: str
+    task_id: Optional[str] = None
+
+
 # ─── Activity Models ──────────────────────────────────
 
 class ActivityLogResponse(BaseModel):
@@ -119,3 +133,14 @@ class ActivityLogResponse(BaseModel):
     agent_id: str
     message: str
     timestamp: datetime
+
+
+# ─── Configuration Models ─────────────────────────────
+
+class SessionConfigResponse(BaseModel):
+    swarm_max_workers: int
+    swarm_strategy: str
+
+class SessionConfigRequest(BaseModel):
+    swarm_max_workers: Optional[int] = None
+    swarm_strategy: Optional[str] = None

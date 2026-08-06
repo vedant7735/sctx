@@ -4,7 +4,7 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException
 from server.database import get_connection
 from server.models import TaskCreateRequest, TaskResponse, TaskDetailResponse
-from agent.runner import AgentRunner
+from server.orchestrator import ExecutionOrchestrator
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -15,10 +15,13 @@ async def create_task(req: TaskCreateRequest):
 
     try:
         # Check active session details
-        cursor.execute("SELECT session_id, agent_id, api_key FROM sessions WHERE status = 'active' LIMIT 1")
+        if req.agent_id:
+            cursor.execute("SELECT session_id, agent_id, api_key FROM sessions WHERE status = 'active' AND agent_id = ? LIMIT 1", (req.agent_id,))
+        else:
+            cursor.execute("SELECT session_id, agent_id, api_key FROM sessions WHERE status = 'active' LIMIT 1")
         session_row = cursor.fetchone()
         if not session_row:
-            raise HTTPException(status_code=400, detail="No active session found. Start a session first.")
+            raise HTTPException(status_code=400, detail=f"No active session found{' for agent ' + req.agent_id if req.agent_id else ''}. Start a session first.")
         
         session_id = session_row[0]
         agent_id = session_row[1]
@@ -65,22 +68,23 @@ async def create_task(req: TaskCreateRequest):
             from server.routes.activity import broadcast_activity_message
             broadcast_activity_message(message, loop)
 
-        def on_complete():
-            # Update task status to completed inside background thread
+        def on_complete(status: str = "completed"):
+            # Update task status inside background thread
             try:
                 db_conn = get_connection()
                 db_cursor = db_conn.cursor()
-                db_cursor.execute("UPDATE tasks SET status = 'completed' WHERE task_id = ?", (task_id,))
+                db_cursor.execute("UPDATE tasks SET status = ? WHERE task_id = ?", (status, task_id))
                 db_conn.commit()
                 db_conn.close()
             except Exception as ex:
-                print(f"Error completing task: {ex}")
+                print(f"Error updating task status: {ex}")
 
             # Stream final task complete message
             from server.routes.activity import broadcast_activity_message
-            broadcast_activity_message("Task complete", loop)
+            msg = "Task complete" if status == "completed" else f"Task failed ({status})"
+            broadcast_activity_message(msg, loop)
 
-        runner = AgentRunner(
+        orchestrator = ExecutionOrchestrator(
             api_key=api_key,
             on_activity=on_activity,
             on_complete=on_complete,
@@ -91,7 +95,7 @@ async def create_task(req: TaskCreateRequest):
 
         # Run block in threadpool executor via asyncio.to_thread
         asyncio.create_task(
-            asyncio.to_thread(runner.execute, req.description, req.context or "")
+            asyncio.to_thread(orchestrator.execute, req.description, req.context or "")
         )
 
         return TaskResponse(task_id=task_id, status="started")

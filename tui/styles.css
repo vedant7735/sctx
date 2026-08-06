@@ -193,6 +193,16 @@ Static.model-name-label-instance:hover {
     padding: 0;
 }
 
+#status-bar {
+    height: 1;
+    background: #2A2A2A;
+    color: #CDCDCD;
+    dock: top;
+    content-align: left middle;
+    padding: 0 4;
+    border-bottom: solid #3A3A3A;
+}
+
 .command-echo {
     color: #5A5A5A;
     height: auto;
@@ -219,6 +229,30 @@ ActivityLog {
 
 .activity-message--recent {
     color: #D0D0D0;
+}
+
+.activity-message.log-system {
+    color: #7A7A7A;
+}
+
+.activity-message.log-error {
+    color: #FF5555;
+}
+
+.activity-message--recent.log-episode {
+    color: #D0D0D0;
+}
+
+.activity-message--recent.log-artifact {
+    color: #D0D0D0;
+}
+
+.activity-message--recent.log-agent {
+    color: #CDCDCD;
+}
+
+.activity-message--recent.log-task {
+    color: #CDCDCD;
 }
 
 #command-input {
@@ -897,4 +931,163 @@ Collapsible {
 Collapsible Title {
     color: #D0D0D0;
     text-style: bold;
+}
+
+/* ─── Session Branch Dialog ──────────────────────── */
+
+SessionBranchConfirmation {
+    align: center middle;
+}
+
+#branch-dialog {
+    background: #202020;
+    border: solid #3A3A3A;
+    padding: 2 4;
+    width: 60;
+    height: auto;
+}
+
+#branch-dialog-title {
+    color: #D0D0D0;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+#branch-dialog-separator {
+    color: #3A3A3A;
+    margin: 1 0;
+}
+
+/* ─── Artifact View Overlay ──────────────────────── */
+
+ArtifactViewOverlay {
+    position: absolute;
+    offset: 0 1; /* Below status bar (height 1) */
+    width: 100%;
+    height: 1fr;
+}
+
+SaveArtifactDialog {
+    align: center middle;
+}
+
+#save-dialog {
+    background: #202020;
+    border: solid #3A3A3A;
+    padding: 2 4;
+    width: 60;
+    height: auto;
+}
+
+#save-dialog-title {
+    color: #D0D0D0;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+#save-dialog-separator {
+    color: #3A3A3A;
+    margin: 1 0;
+}
+
+/* ─── Memory Alignment Screen ────────────────────── */
+
+#alignment-header {
+    background: #2A2A2A;
+    color: #CDCDCD;
+    height: 1;
+    content-align: left middle;
+    padding: 0 4;
+    border-bottom: solid #3A3A3A;
+}
+
+#alignment-layout {
+    height: 1fr;
+    background: #202020;
+}
+
+#alignment-left-pane {
+    width: 40%;
+    height: 100%;
+    border-right: solid #3A3A3A;
+    background: #1A1A1A;
+    padding: 1 2;
+}
+
+#alignment-right-pane {
+    width: 60%;
+    height: 100%;
+    background: #202020;
+    padding: 1 4;
+}
+
+.pane-title {
+    color: #808080;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+#alignment-items-list {
+    background: transparent;
+    height: 1fr;
+}
+
+#alignment-items-list ListItem {
+    background: transparent;
+    color: #D0D0D0;
+    padding: 0 1;
+    margin-bottom: 0;
+    border: none;
+}
+
+#alignment-items-list ListItem:focus,
+#alignment-items-list ListItem:hover {
+    background: #2A2A2A;
+}
+
+#alignment-items-list:focus ListItem.-highlight {
+    background: #007ACC;
+    color: #FFFFFF;
+    text-style: bold;
+}
+
+#alignment-detail-text {
+    color: #CDCDCD;
+    height: 1fr;
+}
+
+/* ─── Alignment Annotation Dialog ───────────────── */
+
+AlignmentAnnotationDialog {
+    align: center middle;
+}
+
+#align-dialog {
+    background: #202020;
+    border: solid #3A3A3A;
+    padding: 2 4;
+    width: 60;
+    height: auto;
+}
+
+#align-dialog-title {
+    color: #D0D0D0;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+#align-dialog-separator {
+    color: #3A3A3A;
+    margin: 1 0;
+}
+
+#status-radio-set {
+    margin: 1 0;
+    height: auto;
+    border: none;
+    background: transparent;
+}
+
+#status-radio-set RadioButton {
+    color: #D0D0D0;
 }

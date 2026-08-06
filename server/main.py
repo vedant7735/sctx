@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from server.database import init_db
-from server.routes import session, agents, tasks, activity, context
+from server.routes import session, agents, tasks, activity, context, episodes, artifacts
 
 app = FastAPI(title="SCTX Shared Context Backend", version="0.3.0")
 
@@ -24,6 +24,8 @@ app.include_router(agents.router)
 app.include_router(tasks.router)
 app.include_router(activity.router)
 app.include_router(context.router)
+app.include_router(episodes.router)
+app.include_router(artifacts.router)
 
 @app.get("/")
 def read_root():

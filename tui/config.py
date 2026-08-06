@@ -9,6 +9,45 @@ load_dotenv()
 CONFIG_DIR = Path.home() / ".sctx"
 ENV_FILE = Path(".env")
 
+VERSION = "0.4.0"
+
+# Provider-to-model defaults for session start
+DEFAULT_PROVIDER_MODELS = {
+    "gemini": "gemini-3.1-flash-lite",
+    "claude": "claude-3-5-sonnet-latest",
+    "openai": "gpt-4o",
+    "kimi": "moonshot-v1-8k",
+}
+
+# Full list of selectable models per provider
+PROVIDER_MODELS = {
+    "gemini": [
+        ("gemini-3.1-flash-lite", "gemini-3.1-flash-lite"),
+        ("gemini-2.5-pro", "gemini-2.5-pro"),
+        ("gemini-2.5-flash", "gemini-2.5-flash"),
+        ("gemini-2.5-flash-lite", "gemini-2.5-flash-lite"),
+        ("gemini-1.5-pro", "gemini-1.5-pro"),
+        ("gemini-1.5-flash", "gemini-1.5-flash")
+    ],
+    "claude": [
+        ("claude-3-5-sonnet-latest", "claude-3-5-sonnet-latest"),
+        ("claude-3-5-haiku-latest", "claude-3-5-haiku-latest"),
+        ("claude-3-opus-latest", "claude-3-opus-latest")
+    ],
+    "openai": [
+        ("gpt-4o", "gpt-4o"),
+        ("gpt-4o-mini", "gpt-4o-mini"),
+        ("o1-mini", "o1-mini"),
+        ("o1-preview", "o1-preview")
+    ],
+    "kimi": [
+        ("moonshot-v1-8k", "moonshot-v1-8k"),
+        ("moonshot-v1-32k", "moonshot-v1-32k"),
+        ("moonshot-v1-128k", "moonshot-v1-128k")
+    ],
+}
+
+
 
 def get_saved_model() -> str | None:
     """

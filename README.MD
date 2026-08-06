@@ -331,3 +331,63 @@ Primary focus:
 - Tool orchestration
 - Agent lifecycle management
 - Workspace automation
+
+### v0.4.0 — Terminal User Interface (TUI) Alignment
+
+Architectural decisions:
+
+- Full command-driven Terminal User Interface (`SctxApp`) built with Textual
+- Real-time activity streaming via Server-Sent Events (`/activity/stream`)
+- Streamlined command router with autocomplete panel
+- Persistent session management & active agent roster switching
+
+Core thesis:
+
+"Developers should interact with SCTX memory through a low-density, terminal-native workspace."
+
+Primary focus:
+
+- Terminal UI workspace
+- Command routing & suggestions
+- Real-time execution activity logging
+- Session lifecycle controls
+
+### v0.5.0 — Episodic Memory & Artifact Infrastructure
+
+Architectural decisions:
+
+- High-signal continuity episode logging (`register_episode`)
+- Session memory timeline branching (`/session branch`) and ASCII tree visualization
+- Inspection overlays for ADR decisions and contract artifacts (`/artifact view`)
+- Interactive Human Memory Alignment workspace (`/align`)
+
+Core thesis:
+
+"Git manages code timelines; SCTX manages memory timelines."
+
+Primary focus:
+
+- Episodic memory tracking
+- Memory timeline branching
+- Artifact inspection & local exporting
+- Human-in-the-loop memory alignment
+
+### v0.6.0 — Product Architecture Consolidation & Independent Release
+
+Architectural decisions:
+
+- Capability-driven 3-Tier execution engine (Generation, Continuity, Coordination)
+- Abstract Syntax Tree (AST) static verification gate engine (Gates 0, 1, 2)
+- Decoupled REST backend server (`FastAPI`) and clean distribution setup
+- Product release curation: zero-leak repository structure with isolated core engine and clean public release scope
+
+Core thesis:
+
+"SCTX provides a robust, distributable shared memory layer for collaborating AI agents."
+
+Primary focus:
+
+- 3-Tier capability execution engine
+- AST contract & traceability gates
+- Clean product distribution release
+- Multi-agent collaboration platform
